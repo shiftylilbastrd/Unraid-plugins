@@ -2,14 +2,14 @@
 
 A collection of small plugins and WebGUI enhancements for Unraid.
 
-## CPU Tile Summary
+## Dashboard Tile Update
 
-Shows CPU power, temperature, and overall load in the collapsed Processor tile description. The source, installer, and plugin details are in [`cpu-tile-summary/`](cpu-tile-summary/).
+Shows CPU power, temperature, and overall load in the collapsed Processor tile description, and "Online: Yes/No" in the collapsed Tailscale tile. The source, installer, and plugin details are in [`dashboard-tile-update/`](dashboard-tile-update/). Replaces the earlier `cpu-tile-summary` plugin — remove that one first if it's installed.
 
 Install from **Plugins → Install Plugin**:
 
 ```text
-https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/cpu-tile-summary/cpu-tile-summary.plg
+https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/dashboard-tile-update/dashboard-tile-update.plg
 ```
 
 ## Corsair PSU Center with Dashboard tile

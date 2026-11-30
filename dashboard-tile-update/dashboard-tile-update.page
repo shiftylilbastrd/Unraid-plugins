@@ -1,5 +1,5 @@
 Menu="Buttons"
-Name="CPU Tile Summary"
+Name="Dashboard Tile Update"
 ---
 <style>
 .cpu-tile-summary {
@@ -29,6 +29,14 @@ Name="CPU Tile Summary"
   background: #8a8a8a;
   transition: width .4s ease;
 }
+.tailscale-tile-summary {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.tailscale-tile-summary[hidden] { display: none !important; }
+.tailscale-tile-summary [data-metric] { font-variant-numeric: tabular-nums; }
 </style>
 <script>
 (function () {
@@ -96,8 +104,7 @@ Name="CPU Tile Summary"
     return element ? element.textContent.trim() : '';
   }
 
-  function update() {
-    if (document.hidden) return;
+  function updateCpu() {
     var tile = findCpuTile();
     if (!tile) return;
     var section = tile.querySelector('i.icon-cpu').parentElement.querySelector('div.section');
@@ -132,6 +139,63 @@ Name="CPU Tile Summary"
     summary.querySelector('.cpu-summary-fill').style.width = Number.isFinite(loadValue) ? Math.max(0, Math.min(100, loadValue)) + '%' : '0%';
   }
 
+  function findTailscaleTile() {
+    return document.querySelector('tbody[title="Tailscale"]');
+  }
+
+  function ensureTailscaleSummary(tile) {
+    var section = tile.querySelector('#tailscale-dashboard-card .section');
+    if (!section) return null;
+    var summary = section.querySelector('.tailscale-tile-summary');
+    if (!summary) {
+      summary = document.createElement('span');
+      summary.className = 'tailscale-tile-summary';
+      summary.innerHTML = 'Online: <span data-metric="online">—</span>';
+      section.appendChild(summary);
+    }
+    return summary;
+  }
+
+  function rowLabelText(row) {
+    var cell = row.querySelector('td');
+    if (!cell) return { label: '', value: '' };
+    var labelEl = cell.querySelector('.w26');
+    var labelText = labelEl ? labelEl.textContent.trim() : '';
+    var fullText = cell.textContent.trim();
+    var valueText = labelText ? fullText.slice(labelText.length).trim() : fullText;
+    return { label: labelText, value: valueText };
+  }
+
+  function updateTailscale() {
+    var tile = findTailscaleTile();
+    if (!tile) return;
+    var summary = ensureTailscaleSummary(tile);
+    if (!summary) return;
+
+    // Same native chevron the Processor tile uses to signal collapsed state.
+    var toggle = tile.querySelector('.openclose');
+    var collapsed = !!(toggle && toggle.classList.contains('fa-chevron-down'));
+    summary.hidden = !collapsed;
+    if (!collapsed) return;
+
+    var rows = tile.querySelectorAll(':scope > tr');
+    var onlineText = '—';
+    for (var i = 1; i < rows.length; i++) {
+      var parsed = rowLabelText(rows[i]);
+      if (/^online$/i.test(parsed.label)) {
+        onlineText = parsed.value || '—';
+        break;
+      }
+    }
+    summary.querySelector('[data-metric="online"]').textContent = onlineText;
+  }
+
+  function update() {
+    if (document.hidden) return;
+    updateCpu();
+    updateTailscale();
+  }
+
   function start() {
     if (timer) return;
     update();
@@ -143,4 +207,3 @@ Name="CPU Tile Summary"
   else start();
 }());
 </script>
-
