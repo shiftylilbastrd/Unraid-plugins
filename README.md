@@ -31,3 +31,13 @@ Install from **Plugins → Install Plugin**:
 ```text
 https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/user-share-array-disk-allocation/user-share-array-disk-allocation.plg
 ```
+
+## Offsite backup
+
+Copies Athena's backup share to the CHRONOS server over SSH. Wakes CHRONOS if needed, keeps removed files in a dated holding folder, notifies only on failure, and warns when a run is much larger than usual. Settings and the schedule are in [`offsite-backup/`](offsite-backup/).
+
+Install from **Plugins → Install Plugin**:
+
+```text
+https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/offsite-backup/offsite-backup.plg
+```
