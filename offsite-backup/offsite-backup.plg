@@ -1,0 +1,145 @@
+<?xml version="1.0"?>
+<PLUGIN name="offsite-backup" author="shiftylilbastrd" version="2026.12.05" pluginURL="https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/offsite-backup/offsite-backup.plg" icon="fa-clone" min="7.0.0" support="https://github.com/shiftylilbastrd/Unraid-plugins/tree/main/offsite-backup">
+  <CHANGES>
+  ### 2026.12.05
+  - First release. Replaces the "backup to chronos" User Script: copies the Athena backup share to CHRONOS over SSH with rsync, wakes CHRONOS first if it is asleep, keeps removed or overwritten files in a dated holding folder, and sends a notification only on failure.
+  - New: sends a warning notification when one run copies more than MAX_GB (default 100 GB).
+  - Settings live in /boot/config/plugins/offsite-backup/offsite-backup.cfg and are never overwritten by an update.
+  - Runs daily at 6:00 am from /boot/config/plugins/offsite-backup/offsite-backup.cron. Log: /var/log/offsite-backup.log.
+  </CHANGES>
+  <FILE Run="/bin/bash">
+    <INLINE><![CDATA[
+mkdir -p /usr/local/emhttp/plugins/offsite-backup /boot/config/plugins/offsite-backup
+]]></INLINE>
+  </FILE>
+  <FILE Name="/usr/local/emhttp/plugins/offsite-backup/offsite-backup.sh" Mode="0755">
+    <INLINE><![CDATA[#!/bin/bash
+# Offsite backup - copies Athena's backup share to CHRONOS over SSH.
+# Mirror with --delete; files removed or overwritten on CHRONOS go to a dated holding
+# folder first, which is pruned after KEEP_DAYS. Settings: see CFG below.
+
+CFG=/boot/config/plugins/offsite-backup/offsite-backup.cfg
+LOG=/var/log/offsite-backup.log
+NOTIFY=/usr/local/emhttp/webGui/scripts/notify
+
+# Defaults (override any of these in the cfg file)
+DRY_RUN="no"           # "yes" = report only, change nothing. "no" = real run.
+CHRONOS=""             # CHRONOS IP address (set in cfg)
+MACS=""                # CHRONOS MAC addresses for Wake-on-LAN, space separated (set in cfg)
+KEY="/root/.ssh/athena_to_chronos"
+SRC="/mnt/user/backup/"
+DEST="/mnt/user/cold_storage/athena-backup/"
+HOLD="/mnt/user/cold_storage/athena-backup-removed"
+KEEP_DAYS=30
+WAKE_TIMEOUT=600       # seconds to wait for CHRONOS to wake
+MAX_GB=100             # warn if one run copies more than this many GB (normal is about 40-50)
+
+# Same lock file name as the old "backup to chronos" User Script, so the two can never run at the same time
+exec 9>/var/run/backup-to-chronos.lock
+flock -n 9 || { echo "Already running - exiting."; exit 0; }
+
+# Keep the last 2000 log lines, then log to the file and the screen
+[ -f "$LOG" ] && tail -n 2000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+exec > >(tee -a "$LOG") 2>&1
+
+log(){ echo "$(date '+%F %T') $*"; }
+fail(){ log "ERROR: $*"; $NOTIFY -e "Offsite backup" -s "Offsite backup failed" -d "$*" -i alert; exit 1; }
+
+[ -f "$CFG" ] && . "$CFG"
+[ -n "$CHRONOS" ] || fail "CHRONOS address is not set in $CFG"
+[ -n "$MACS" ] || fail "CHRONOS MAC addresses are not set in $CFG"
+
+SSH="ssh -i $KEY -o BatchMode=yes -o ConnectTimeout=10"
+STAMP=$(date +%F_%H%M)
+log "Script starting"
+
+# 1. Wake CHRONOS if it isn't answering
+if ! $SSH root@$CHRONOS true 2>/dev/null; then
+  log "CHRONOS not answering - sending Wake-on-LAN"
+  for m in $MACS; do etherwake "$m"; done
+  waited=0
+  until $SSH root@$CHRONOS true 2>/dev/null; do
+    sleep 15; waited=$((waited+15))
+    [ $waited -ge $WAKE_TIMEOUT ] && fail "CHRONOS did not wake within $((WAKE_TIMEOUT/60)) minutes"
+  done
+  log "CHRONOS awake after ${waited}s"
+fi
+
+# 2. Make sure the destination share is there (array started)
+$SSH root@$CHRONOS "test -d /mnt/user/cold_storage" || fail "cold_storage not found on CHRONOS (array stopped?)"
+
+# 3. Copy
+OPTS=(-aH --numeric-ids --delete --backup "--backup-dir=$HOLD/$STAMP"
+      "--exclude=syslog-*.log*" --stats --human-readable)
+if [ "$DRY_RUN" = "yes" ]; then
+  OPTS+=(-n)
+  log "DRY RUN - nothing will be copied or deleted"
+fi
+RSYNC_OUT=$(mktemp)
+trap 'rm -f "$RSYNC_OUT"' EXIT
+log "Starting rsync"
+rsync "${OPTS[@]}" -e "$SSH" "$SRC" "root@$CHRONOS:$DEST" | tee "$RSYNC_OUT"
+rc=${PIPESTATUS[0]}
+[ $rc -ne 0 ] && [ $rc -ne 24 ] && fail "rsync exited with code $rc"
+
+# 3b. Warn if this run copied much more than usual (does not stop the script)
+if [ "$DRY_RUN" != "yes" ]; then
+  size=$(awk -F': ' '/^Total transferred file size/ {print $2}' "$RSYNC_OUT" | awk '{print $1}')
+  gb=$(awk -v s="$size" 'BEGIN{n=s+0;u=substr(s,length(s));if(u=="K")n/=1048576;else if(u=="M")n/=1024;else if(u=="T")n*=1024;else if(u!="G")n/=1073741824;printf "%d",n}')
+  log "Copied ${size:-unknown} (about ${gb} GB, warning limit ${MAX_GB} GB)"
+  if [ -n "$size" ] && [ "$gb" -gt "$MAX_GB" ]; then
+    $NOTIFY -e "Offsite backup" -s "Offsite backup larger than usual" -d "Copied about ${gb} GB (limit ${MAX_GB} GB). Check the appdata backup sizes on Athena." -i warning
+  fi
+fi
+
+# 4. Prune old holding folders (failures notify; success is silent)
+if [ "$DRY_RUN" = "yes" ]; then
+  log "Dry run finished"
+else
+  $SSH root@$CHRONOS "[ -d '$HOLD' ] && find '$HOLD' -mindepth 1 -maxdepth 1 -type d -mtime +$KEEP_DAYS -print -exec rm -rf {} +"
+  log "Backup finished"
+fi
+]]></INLINE>
+  </FILE>
+  <FILE Run="/bin/bash">
+    <INLINE><![CDATA[
+set -eu
+plugdir="/boot/config/plugins/offsite-backup"
+mkdir -p "$plugdir"
+
+# Settings file: created once, never overwritten by an update
+if [ ! -f "$plugdir/offsite-backup.cfg" ]; then
+cat > "$plugdir/offsite-backup.cfg" <<'CFGEOF'
+# Backup to Chronos settings. Changes apply on the next run.
+DRY_RUN="no"
+CHRONOS=""
+MACS=""
+KEEP_DAYS=30
+WAKE_TIMEOUT=600
+MAX_GB=100
+# Advanced (defaults shown; remove the # to change)
+#KEY="/root/.ssh/athena_to_chronos"
+#SRC="/mnt/user/backup/"
+#DEST="/mnt/user/cold_storage/athena-backup/"
+#HOLD="/mnt/user/cold_storage/athena-backup-removed"
+CFGEOF
+fi
+
+# Schedule: created once. Edit this file to change the time, then run update_cron.
+if [ ! -f "$plugdir/offsite-backup.cron" ]; then
+cat > "$plugdir/offsite-backup.cron" <<'CRONEOF'
+# Backup to Chronos, daily at 6:00 am
+0 6 * * * /usr/local/emhttp/plugins/offsite-backup/offsite-backup.sh >/dev/null 2>&1
+CRONEOF
+fi
+update_cron
+]]></INLINE>
+  </FILE>
+  <FILE Run="/bin/bash" Method="remove">
+    <INLINE><![CDATA[
+rm -rf /usr/local/emhttp/plugins/offsite-backup
+rm -rf /boot/config/plugins/offsite-backup
+update_cron
+]]></INLINE>
+  </FILE>
+</PLUGIN>
