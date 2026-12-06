@@ -15,26 +15,24 @@ In Unraid, open **Plugins → Install Plugin**, paste this URL, and click **Inst
 https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/offsite-backup/offsite-backup.plg
 ```
 
-After installing, fill in `CHRONOS` (its IP address) and `MACS` (its MAC addresses, space separated) in the settings file. They are not stored in this public repo.
+After installing, open **Settings → Utilities → Offsite backup**, fill in `CHRONOS` (its IP address) and the MAC addresses, and click **Apply**. They are not stored in this public repo.
 
-## Settings
+## Settings page
 
-`/boot/config/plugins/offsite-backup/offsite-backup.cfg`. Updates never overwrite this file. Changes apply on the next run.
+Settings → Utilities → Offsite backup. Click **Apply** to save. Saving rewrites the schedule automatically, and changes apply on the next run.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `DRY_RUN` | `no` | `yes` = report only, change nothing |
-| `CHRONOS` | (set it) | CHRONOS IP address |
-| `MACS` | (set it) | CHRONOS MAC addresses for Wake-on-LAN |
-| `KEEP_DAYS` | `30` | Days to keep removed or overwritten files on CHRONOS |
-| `WAKE_TIMEOUT` | `600` | Seconds to wait for CHRONOS to wake |
-| `MAX_GB` | `100` | Warn if one run copies more than this many GB |
+| Run on a schedule / time of day | Yes, 6:00 | Daily schedule |
+| CHRONOS IP address | (set it) | CHRONOS address |
+| CHRONOS MAC addresses | (set it) | For Wake-on-LAN, separated by spaces |
+| Warn if one run copies more than (GB) | `100` | Normal runs are about 40 to 50 GB |
+| Keep removed or overwritten files for (days) | `30` | Pruning of the holding folder on CHRONOS |
+| Wait for CHRONOS to wake (seconds) | `600` | |
+| Dry run | No | Report only, change nothing |
+| SSH key, source, destination, holding folder | see the page | Advanced |
 
-The advanced settings (`KEY`, `SRC`, `DEST`, `HOLD`) are in the same file, commented out with their defaults.
-
-## Schedule
-
-`/boot/config/plugins/offsite-backup/offsite-backup.cron`. Edit the time, then run `update_cron`.
+The page also shows the last 40 lines of the log. The settings are stored in `/boot/config/plugins/offsite-backup/offsite-backup.cfg`, which updates never overwrite.
 
 ## Run it by hand
 
