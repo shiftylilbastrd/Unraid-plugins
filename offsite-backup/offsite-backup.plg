@@ -1,6 +1,11 @@
 <?xml version="1.0"?>
-<PLUGIN name="offsite-backup" author="shiftylilbastrd" version="2026.12.05.1" pluginURL="https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/offsite-backup/offsite-backup.plg" icon="fa-clone" min="7.0.0" support="https://github.com/shiftylilbastrd/Unraid-plugins/tree/main/offsite-backup">
+<PLUGIN name="offsite-backup" author="shiftylilbastrd" version="2026.12.05.2" pluginURL="https://raw.githubusercontent.com/shiftylilbastrd/Unraid-plugins/main/offsite-backup/offsite-backup.plg" icon="fa-clone" launch="Settings/OffsiteBackup" min="7.0.0" support="https://github.com/shiftylilbastrd/Unraid-plugins/tree/main/offsite-backup">
   <CHANGES>
+  ### 2026.12.05.2
+  - Fixed the schedule time on the settings page: it is now one time-of-day field instead of two stacked boxes.
+  - Plugins page: the plugin shows as "Offsite backup" with a description, and its icon opens the settings page.
+  - The settings page file is now named OffsiteBackup.page (the old one is removed on update). Your settings are kept.
+
   ### 2026.12.05.1
   - New settings page under Settings > Utilities > Offsite backup: Chronos address and MACs, schedule (on/off, hour, minute), size warning limit, retention, dry run, and the last lines of the log. Saving rewrites the schedule automatically.
   - The settings file is now read safely (values are never run as shell code) and numbers are checked.
@@ -124,13 +129,16 @@ fi
 # Rewrites the schedule from the saved settings. Run by the settings page after Apply.
 CFG=/boot/config/plugins/offsite-backup/offsite-backup.cfg
 CRON=/boot/config/plugins/offsite-backup/offsite-backup.cron
-ENABLED="yes"; HOUR="6"; MINUTE="0"
+ENABLED="yes"; TIME=""; HOUR="6"; MINUTE="0"
 if [ -f "$CFG" ]; then
   while IFS= read -r line; do
-    if [[ $line =~ ^(ENABLED|HOUR|MINUTE)=\"(.*)\"[[:space:]]*$ ]]; then
+    if [[ $line =~ ^(ENABLED|TIME|HOUR|MINUTE)=\"(.*)\"[[:space:]]*$ ]]; then
       printf -v "${BASH_REMATCH[1]}" '%s' "${BASH_REMATCH[2]}"
     fi
   done < "$CFG"
+fi
+if [[ "$TIME" =~ ^([0-9]{1,2}):([0-9]{2})$ ]]; then
+  HOUR=$((10#${BASH_REMATCH[1]})); MINUTE=$((10#${BASH_REMATCH[2]}))
 fi
 [[ "$HOUR" =~ ^[0-9]+$ ]] && [ "$HOUR" -le 23 ] || HOUR=6
 [[ "$MINUTE" =~ ^[0-9]+$ ]] && [ "$MINUTE" -le 59 ] || MINUTE=0
@@ -143,7 +151,13 @@ fi
 update_cron
 ]]></INLINE>
   </FILE>
-  <FILE Name="/usr/local/emhttp/plugins/offsite-backup/offsite-backup.page">
+  <FILE Name="/usr/local/emhttp/plugins/offsite-backup/README.md">
+    <INLINE><![CDATA[**Offsite backup**
+
+Copies the Athena backup share to the CHRONOS server over SSH every day. Wakes CHRONOS first if it is asleep, keeps removed or overwritten files in a dated holding folder, notifies only on failure, and warns when a run is much larger than usual. Click the icon to open the settings.
+]]></INLINE>
+  </FILE>
+  <FILE Name="/usr/local/emhttp/plugins/offsite-backup/OffsiteBackup.page">
     <INLINE><![CDATA[Menu="Utilities"
 Title="Offsite backup"
 Icon="fa-clone"
@@ -151,7 +165,7 @@ Icon="fa-clone"
 <?php
 $cfgfile = "/boot/config/plugins/offsite-backup/offsite-backup.cfg";
 $c = [
-  'ENABLED'=>'yes','HOUR'=>'6','MINUTE'=>'0','DRY_RUN'=>'no',
+  'ENABLED'=>'yes','TIME'=>'','HOUR'=>'','MINUTE'=>'','DRY_RUN'=>'no',
   'CHRONOS'=>'','MACS'=>'','KEEP_DAYS'=>'30','WAKE_TIMEOUT'=>'600','MAX_GB'=>'100',
   'KEY'=>'/root/.ssh/athena_to_chronos','SRC'=>'/mnt/user/backup/',
   'DEST'=>'/mnt/user/cold_storage/athena-backup/','HOLD'=>'/mnt/user/cold_storage/athena-backup-removed'
@@ -160,6 +174,10 @@ if (is_file($cfgfile)) {
   foreach (file($cfgfile, FILE_IGNORE_NEW_LINES) as $l) {
     if (preg_match('/^([A-Z_]+)="(.*)"\s*$/', $l, $m) && array_key_exists($m[1], $c)) $c[$m[1]] = $m[2];
   }
+}
+// Old settings stored hour and minute separately; show them as one time
+if (!preg_match('/^\d{1,2}:\d{2}$/', $c['TIME'])) {
+  $c['TIME'] = (ctype_digit($c['HOUR']) && ctype_digit($c['MINUTE'])) ? sprintf('%02d:%02d', (int)$c['HOUR'], (int)$c['MINUTE']) : '06:00';
 }
 function h($v) { return htmlspecialchars($v, ENT_QUOTES); }
 function sel($c, $k, $v) { return $c[$k] === $v ? ' selected' : ''; }
@@ -174,8 +192,8 @@ $tail = is_file($logfile) ? implode("\n", array_slice(file($logfile, FILE_IGNORE
 Run on a schedule:
 : <select name="ENABLED"><option value="yes"<?=sel($c,'ENABLED','yes')?>>Yes</option><option value="no"<?=sel($c,'ENABLED','no')?>>No</option></select>
 
-Time of day (hour 0-23, minute 0-59):
-: <input type="number" name="HOUR" min="0" max="23" value="<?=h($c['HOUR'])?>" style="width:5em"> : <input type="number" name="MINUTE" min="0" max="59" value="<?=h($c['MINUTE'])?>" style="width:5em">
+Time of day:
+: <input type="time" name="TIME" value="<?=h($c['TIME'])?>" required>
 
 CHRONOS IP address:
 : <input type="text" name="CHRONOS" value="<?=h($c['CHRONOS'])?>" placeholder="192.168.1.14">
@@ -227,8 +245,7 @@ mkdir -p "$plugdir"
 if [ ! -f "$plugdir/offsite-backup.cfg" ]; then
 cat > "$plugdir/offsite-backup.cfg" <<'CFGEOF'
 ENABLED="yes"
-HOUR="6"
-MINUTE="0"
+TIME="06:00"
 DRY_RUN="no"
 CHRONOS=""
 MACS=""
@@ -241,6 +258,9 @@ DEST="/mnt/user/cold_storage/athena-backup/"
 HOLD="/mnt/user/cold_storage/athena-backup-removed"
 CFGEOF
 fi
+
+# Remove the page file from the first release (renamed to OffsiteBackup.page)
+rm -f /usr/local/emhttp/plugins/offsite-backup/offsite-backup.page
 
 # Schedule is rebuilt from the settings
 /usr/local/emhttp/plugins/offsite-backup/apply.sh
